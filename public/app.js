@@ -9,7 +9,7 @@ const messages = $('messages')
 const storeKey = 'project-milo-v1'
 const themeQuery = matchMedia('(prefers-color-scheme: light)')
 const mobile = matchMedia('(max-width: 760px)')
-const modeIcons = { chat: 'spark', deep: 'layers', research: 'globe' }
+const modeIcons = { auto: 'spark', chat: 'spark', deep: 'layers', research: 'globe' }
 const iconPaths = {
   plus: 'M12 5v14M5 12h14', search: 'M20 20l-4-4M18 11a7 7 0 1 1-14 0 7 7 0 0 1 14 0Z',
   panel: 'M9 4v16M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z',
@@ -86,7 +86,7 @@ for (const chat of chats) {
   }
 }
 let current = chats.find(chat => chat.id === saved.current) || null
-let mode = current?.mode || 'chat'
+let mode = current?.mode || 'auto'
 let theme = ['dark', 'light', 'system'].includes(saved.theme) ? saved.theme : 'dark'
 let pending = null
 let files = []
@@ -184,7 +184,7 @@ function openChat(chat) {
     prompt.value = draft?.text || ''
     files = [...(draft?.files || [])]
     loadingFiles = false
-    setMode(chat?.mode || 'chat')
+    setMode(chat?.mode || 'auto')
   }
   closeSidebar()
   render()
@@ -219,7 +219,7 @@ function renderComposer() {
   const stopLabel = pending && pending.chat !== current ? `Stop reply in ${pending.chat.title}` : 'Stop reply'
   stop.title = stopLabel
   stop.setAttribute('aria-label', stopLabel)
-  $('send').disabled = Boolean(pending) || loadingFiles || !config || (!prompt.value.trim() && !files.length)
+  $('send').disabled = Boolean(pending) || loadingFiles || !config || config.ready === false || (!prompt.value.trim() && !files.length)
 }
 
 function citationLinks(message) {
@@ -399,7 +399,11 @@ async function requestReply(chat, responseMode) {
     for await (const line of readLines(response.body)) {
       if (!line) continue
       const event = JSON.parse(line)
-      if (event.type === 'delta') {
+      if (event.type === 'route') {
+        reply.mode = event.mode
+        reply.model = event.model
+        if (current === chat) renderMessages()
+      } else if (event.type === 'delta') {
         reply.text += event.text
         reply.detail = ''
         if (Date.now() - lastCheckpoint >= 2000) {
@@ -410,7 +414,7 @@ async function requestReply(chat, responseMode) {
         reply.detail = event.text
       } else if (event.type === 'done') {
         reply.status = 'done'
-        reply.detail = ''
+        reply.detail = event.note || ''
         reply.text = event.text ?? reply.text
         reply.citations = event.citations
         break
@@ -435,7 +439,7 @@ async function requestReply(chat, responseMode) {
 }
 
 function submit() {
-  if (pending || loadingFiles || !config || (!prompt.value.trim() && !files.length)) return
+  if (pending || loadingFiles || !config || config.ready === false || (!prompt.value.trim() && !files.length)) return
   const text = prompt.value.trim()
   drafts.delete(current)
   if (!current) current = createChat((text || files[0].name).replace(/\s+/g, ' ').slice(0, 68))
@@ -514,12 +518,15 @@ function applyTheme() {
 }
 
 function renderConnection() {
-  const label = offline ? 'Offline' : config?.demo ? 'Demo mode' : config ? 'OpenAI enabled' : 'Connecting'
-  $('connection').dataset.state = offline ? 'offline' : config && !config.demo ? 'ready' : 'demo'
+  const local = config?.provider === 'ollama'
+  const unavailable = offline || config?.ready === false
+  const label = unavailable ? 'Offline' : config?.demo ? 'Demo mode' : local ? 'Local AI' : config ? 'OpenAI enabled' : 'Connecting'
+  $('connection').dataset.state = unavailable ? 'offline' : config && !config.demo ? 'ready' : 'demo'
   $('connection').querySelector('span').textContent = label
   const detail = offline ? 'Start the local server, then try connecting again.' : config?.demo
     ? 'Milo is showing sample replies. Create an API key, add it after OPENAI_API_KEY= in .env, and restart the server.'
-    : config ? `Model: ${config.model}` : 'Checking the local server…'
+    : local ? config.problem || `${config.model} runs on this computer. Answers use downloaded model knowledge. Web research is unavailable in local mode.`
+    : config ? `Quick replies: ${config.model}. Deep thinking and research: ${config.deepModel || config.model}.` : 'Checking the local server…'
   const info = $('connection-info')
   info.replaceChildren(element('strong', '', label), element('p', 'muted', detail))
   if (config?.demo) {
@@ -528,7 +535,12 @@ function renderConnection() {
     linkRow.append(keyLink)
     info.append(linkRow)
   }
-  if (offline || config?.demo) {
+  for (const button of document.querySelectorAll('[data-mode="research"]')) {
+    button.disabled = local && button.dataset.mode === 'research'
+    button.title = button.disabled ? 'Web research requires a connected search provider.' : ''
+  }
+  if (local && mode === 'research') setMode('auto')
+  if (unavailable || config?.demo || local) {
     const retry = element('button', 'secondary retry-connection', offline ? 'Retry connection' : 'Check connection')
     retry.addEventListener('click', async () => {
       retry.disabled = true

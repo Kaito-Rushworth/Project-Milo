@@ -1,4 +1,5 @@
 export const modes = {
+  auto: { label: 'Auto', description: 'Choose quick replies, deep thinking, or web research' },
   chat: { label: 'Chat', description: 'Everyday questions and ideas' },
   deep: { label: 'Deep think', description: 'Complex problems and decisions' },
   research: { label: 'Research', description: 'Search the web and cite sources' },

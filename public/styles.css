@@ -112,6 +112,7 @@ h1 em { font-style: normal; color: var(--accent); }
 }
 .popover button { display: flex; align-items: center; gap: 10px; text-align: left; width: 100%; padding: 8px 9px; border-radius: 7px; }
 .popover button:hover, .popover button[aria-pressed='true'] { background: var(--raised); }
+.popover button:disabled { opacity: .45; cursor: default; }
 .popover small { display: block; color: var(--muted); font-size: 11px; }
 .popover .danger { color: var(--danger); }
 .files, .message-files { display: flex; gap: 7px; flex-wrap: wrap; }
